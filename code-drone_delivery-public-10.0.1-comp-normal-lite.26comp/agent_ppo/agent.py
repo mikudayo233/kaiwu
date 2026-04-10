@@ -11,6 +11,8 @@ Drone Delivery Agent class. Inherits BaseAgent, implements PPO inference, traini
 """
 
 
+import os
+
 import torch
 
 torch.set_num_threads(1)
@@ -118,15 +120,32 @@ class Agent(BaseAgent):
         self.last_action = int(action[0])
         return self.last_action
 
+    @staticmethod
+    def _safe_model_path(path, id):
+        """Build and validate the model checkpoint path, rejecting traversal sequences.
+
+        构建并校验模型检查点路径，拒绝路径穿越序列。
+        """
+        id_str = str(id)
+        if ".." in id_str or "/" in id_str or "\\" in id_str:
+            raise ValueError(f"Invalid model id: {id_str!r}")
+        model_file_path = os.path.join(path, f"model.ckpt-{id_str}.pkl")
+        # Ensure the resolved path stays under the intended directory
+        if not os.path.realpath(model_file_path).startswith(os.path.realpath(path)):
+            raise ValueError(f"Path traversal detected: {model_file_path!r}")
+        return model_file_path
+
     def save_model(self, path=None, id="1"):
-        model_file_path = f"{path}/model.ckpt-{str(id)}.pkl"
+        model_file_path = self._safe_model_path(path, id)
         state = {k: v.clone().cpu() for k, v in self.model.state_dict().items()}
         torch.save(state, model_file_path)
         self.logger.info(f"save model {model_file_path} successfully")
 
     def load_model(self, path=None, id="1"):
-        model_file_path = f"{path}/model.ckpt-{str(id)}.pkl"
-        self.model.load_state_dict(torch.load(model_file_path, map_location=self.device))
+        model_file_path = self._safe_model_path(path, id)
+        self.model.load_state_dict(
+            torch.load(model_file_path, map_location=self.device, weights_only=True)
+        )
         self.logger.info(f"load model {model_file_path} successfully")
 
     def _legal_soft_max(self, logits, legal_action):
